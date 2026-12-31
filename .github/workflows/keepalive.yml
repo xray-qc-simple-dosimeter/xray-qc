@@ -1,0 +1,50 @@
+# Supabase（無料プラン）の自動停止を防ぐため、1日4回アクセスします。
+# 接続先は config.js から読み取ります。秘密の値は使いません。
+name: keepalive
+
+on:
+  schedule:
+    - cron: "23 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: keepalive
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Supabase にアクセスする
+        run: |
+          set -euo pipefail
+          gh api -H "Accept: application/vnd.github.raw+json" "repos/$REPO/contents/config.js" > config.js
+          URL=$(sed -n 's/^ *url: *"\([^"]*\)".*/\1/p' config.js | head -n 1)
+          KEY=$(sed -n 's/^ *key: *"\([^"]*\)".*/\1/p' config.js | head -n 1)
+          URL="${URL%/}"
+          case "$KEY" in sb_publishable_*) ;; *) echo "config.js の key を確認してください"; exit 1;; esac
+          for i in 1 2 3; do
+            curl -fsS --retry 4 --retry-all-errors --retry-delay 20 --max-time 60 \
+              -X POST "$URL/rest/v1/rpc/heartbeat" \
+              -H "apikey: $KEY" -H "Content-Type: application/json" -d '{}'
+            echo
+            sleep 5
+          done
+
+      - name: 月に1回、動作の記録を残す（60日で定期実行が止まるのを防ぐ）
+        run: |
+          set -euo pipefail
+          MONTH=$(date -u +%Y-%m)
+          FILE="repos/$REPO/contents/keepalive.txt"
+          OLD=$(gh api "$FILE" --jq '.content' 2>/dev/null | base64 -d 2>/dev/null || true)
+          if [ "$OLD" = "$MONTH" ]; then echo "今月は記録済みです"; exit 0; fi
+          SHA=$(gh api "$FILE" --jq '.sha' 2>/dev/null) || SHA=""
+          ARGS=(-f message="keepalive $MONTH" -f content="$(printf '%s' "$MONTH" | base64)")
+          if [ -n "$SHA" ]; then ARGS+=(-f sha="$SHA"); fi
+          gh api -X PUT "$FILE" "${ARGS[@]}" --silent
+          echo "記録しました: $MONTH"
