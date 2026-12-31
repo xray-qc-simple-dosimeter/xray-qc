@@ -177,6 +177,9 @@ td input{min-height:40px;padding:6px 8px;text-align:right;width:5.8em}
  <h3 style="margin-top:32px">このX線管装置の記録</h3>
  <div class="scroll"><table class="stack"><thead><tr><th>測定日</th><th>測定手順</th><th>条件</th><th>結果</th><th>備考</th><th></th></tr></thead><tbody id="rList"></tbody></table></div>
  <div class="row"><button id="lCopy">病院全体の記録をCSVでコピー</button><span class="mini">Excelに貼り付けられます</span></div>
+ <div class="box" style="margin-top:32px"><h3>バックアップ</h3>
+ <p style="margin:0 0 12px">記録、出力波形、画面画像、装置台帳を、1つのZIPファイルにまとめてこのパソコンに保存します。月に1回を目安に保存してください。</p>
+ <div class="row"><button id="bkSave" class="pri">バックアップを保存</button><span class="mini" id="bkNote" role="status"></span></div></div>
 </section>
 
 <section id="wave">
@@ -291,6 +294,39 @@ function msg(t,keep){const m=$('#msg');m.textContent=t;m.style.display=t?'block'
 function errText(e){const c=e&&e.code,m=e&&e.message||String(e);if(c==='42501')return '保存できませんでした。この施設のデータを変更する権限がありません。';if(c==='23503')return '関連するデータがあるため、処理できませんでした（記録や検査室が残っている場合は先に削除してください）。';if(c==='PGRST301'||/JWT/i.test(m))return 'ログインの有効期限が切れました。入力内容を控えてから、ログインし直してください。';if(/fetch|network/i.test(m))return '通信できませんでした。ネットワークを確認して、もう一度お試しください。';return '処理できませんでした：'+m}
 try{const s=JSON.parse(localStorage.getItem('qc.sel')||'{}');S.hid=s.h||'';S.rid=s.r||'';S.tid=s.t||''}catch(e){}
 function keepSel(){try{localStorage.setItem('qc.sel',JSON.stringify({h:S.hid,r:S.rid,t:S.tid}))}catch(e){}}
+/* ---------- backup ---------- */
+const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+function crc32(b){let c=0xFFFFFFFF;for(let i=0;i<b.length;i++)c=CRC[(c^b[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0}
+/* 無圧縮のZIP。ファイル名はUTF-8 */
+function makeZip(files,d=new Date()){const en=new TextEncoder(),parts=[],cen=[];let off=0,cl=0;
+ const tm=d.getHours()<<11|d.getMinutes()<<5|d.getSeconds()>>1,dt=(d.getFullYear()-1980)<<9|(d.getMonth()+1)<<5|d.getDate();
+ for(const f of files){const n=en.encode(f.name),b=typeof f.data==='string'?en.encode(f.data):f.data,c=crc32(b);
+  const h=new DataView(new ArrayBuffer(30));[[0,0x04034b50,4],[4,20,2],[6,0x800,2],[10,tm,2],[12,dt,2],[14,c,4],[18,b.length,4],[22,b.length,4],[26,n.length,2]].forEach(([o,v,w])=>w===4?h.setUint32(o,v,true):h.setUint16(o,v,true));
+  const e=new DataView(new ArrayBuffer(46));[[0,0x02014b50,4],[4,20,2],[6,20,2],[8,0x800,2],[12,tm,2],[14,dt,2],[16,c,4],[20,b.length,4],[24,b.length,4],[28,n.length,2],[42,off,4]].forEach(([o,v,w])=>w===4?e.setUint32(o,v,true):e.setUint16(o,v,true));
+  parts.push(h.buffer,n,b);cen.push(e.buffer,n);off+=30+n.length+b.length;cl+=46+n.length}
+ const z=new DataView(new ArrayBuffer(22));z.setUint32(0,0x06054b50,true);z.setUint16(8,files.length,true);z.setUint16(10,files.length,true);z.setUint32(12,cl,true);z.setUint32(16,off,true);
+ return new Blob([...parts,...cen,z.buffer],{type:'application/zip'})}
+const csvOf=L=>'\ufeff'+L.map(r=>r.map(c=>{c=String(c??'');if(/^[=+\-@\t]/.test(c)&&isNaN(+c))c="'"+c;return /[",\r\n]/.test(c)?'"'+c.replace(/"/g,'""')+'"':c}).join(',')).join('\r\n')+'\r\n';
+const safeName=t=>String(t||'').replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').trim().slice(0,40);
+async function buildBackup(raw,getImg,who,now=new Date()){
+ const H=new Map(raw.facilities.map(h=>[h.id,h])),Rm=new Map(raw.rooms.map(r=>[r.id,{...r.data,id:r.id,hid:r.facility_id}])),W=new Map(raw.waves.map(w=>[w.id,w.data]));
+ const hn=id=>H.get(id)?.name||'',tube=(rm,tid)=>{const a=tubesOf(rm);return(a.find(t=>t.id===tid)||(tid?null:a[0]))?.name||''};
+ const X=raw.records.map(r=>norm({...r.data,id:r.id,hid:r.facility_id,rm:Rm.get(r.room_id)})).sort((a,b)=>hn(a.hid).localeCompare(hn(b.hid),'ja')||(a.rm?.name||'').localeCompare(b.rm?.name||'','ja')||(a.date||'').localeCompare(b.date||''));
+ const files=[],used=new Set(),miss=[];const uniq=(dir,base,ext)=>{let n=dir+base+ext,i=2;while(used.has(n))n=dir+base+'_'+(i++)+ext;used.add(n);return n};
+ const L=[['病院','検査室','X線管装置','測定手順','測定日','測定者','測定距離cm','kV','mA','ms','線量mGy','線量率mGy/s','照射時間ms','パルス数','μGy/mAs','時間誤差%','備考','波形ファイル','画像ファイル','記録ID']];
+ let nw=0,ni=0;
+ for(const x of X){const tn=tube(x.rm,x.tubeId),r0=(x.rows||[])[0]||x,base=[x.date,hn(x.hid),x.rm?.name,tn,r0.kV!=null?cond(r0):''].map(safeName).filter(Boolean).join('_');let wf='',im='';
+  const w=W.get(x.id);if(w&&Array.isArray(w.t)){wf=uniq('出力波形/',base,'.csv');files.push({name:wf,data:csvOf([['時間 [ms]','線量率 [mGy/s]'],...w.t.map((t,i)=>[t,w.r[i]])])});nw++}
+  if(x.imageId){const b=await getImg(x.imageId);if(b){im=uniq('画面画像/',base,'.'+(x.imageId.split('.').pop()||'png'));files.push({name:im,data:b});ni++}else{im='（取得できませんでした）';miss.push(x.date+' '+hn(x.hid)+' '+(x.rm?.name||''))}}
+  for(const r of x.rows&&x.rows.length?x.rows:[{}])L.push([hn(x.hid),x.rm?.name,tn,protoName(x),x.date,x.who,x.distance,r.kV,r.mA,r.ms,r.dose,r.rate,r.time,r.pulse,perMAs(r)==null?'':perMAs(r).toFixed(2),terr(r)==null?'':terr(r).toFixed(1),x.notes,wf,im,x.id])}
+ const T=[['病院','病院コード','検査室','装置（販売名）','製造販売業者','装置設置日','高電圧発生装置 型式','発生装置 製造番号','発生装置 設置年','測定距離cm','使用線量計','備考','X線管装置','X線管装置 型式','X線管装置 製造番号','X線管装置 交換（設置）日','総ろ過 mmAl']];
+ for(const h of raw.facilities){const rs=[...Rm.values()].filter(r=>r.hid===h.id);if(!rs.length)T.push([h.name,h.code]);for(const r of rs)for(const t of tubesOf(r))T.push([h.name,h.code,...Object.values(RF).map(k=>r[k]),...TF.map(k=>t[k])])}
+ const stamp=now.getFullYear()+'-'+pad(now.getMonth()+1)+'-'+pad(now.getDate())+' '+pad(now.getHours())+':'+pad(now.getMinutes());
+ const cnt={病院:raw.facilities.length,検査室:raw.rooms.length,記録:raw.records.length,出力波形:nw,画面画像:ni};
+ const txt=['X線装置 出力管理　バックアップ','','保存した日時：'+stamp,'保存した人：'+who,'件数：'+Object.entries(cnt).map(([k,v])=>k+' '+v).join('、'),...(miss.length?['','【注意】次の画面画像は取得できず、入っていません。',...miss]:[]),'','■ 中身','記録一覧.csv … すべての測定値（Excelで開けます）','装置台帳.csv … 病院・検査室・X線管装置（Excelで開けます）','出力波形 … 波形の数値（記録一覧の「波形ファイル」の列と対応）','画面画像 … 貼り付けた画面の画像','復元用データ.json … 元に戻すときに使います。開いて書き換えないでください','','利用者のログイン情報とパスワードは含まれていません。',''].join('\r\n');
+ files.unshift({name:'はじめにお読みください.txt',data:'\ufeff'+txt},{name:'記録一覧.csv',data:csvOf(L)},{name:'装置台帳.csv',data:csvOf(T)},{name:'復元用データ.json',data:JSON.stringify({format:'xray-qc-backup',version:1,savedAt:now.toISOString(),tables:raw})});
+ return{files,cnt,miss}}
+
 const TABS=['input','records','wave','ledger'];
 function route(){const h=location.hash.slice(1);const t=TABS.includes(h)?h:'input';$$('main section').forEach(s=>s.classList.toggle('on',s.id===t));$$('#tabs a').forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+t));if(t==='records')drawTrend();if(t==='wave')drawCompare()}
 addEventListener('hashchange',route);
@@ -513,7 +549,8 @@ function makeDb(sb){const T={hospitals:'facilities',rooms:'rooms',records:'recor
  const emit=col=>{const m=cache[col];(subs[col]||[]).forEach(f=>f({docs:[...m].map(([id,d])=>({id,data:()=>d})),metadata:{fromCache:false}}))};
  async function load(col){const m=new Map(),n=1000;for(let a=0;;a+=n){const{data,error}=await sb.from(T[col]).select('*').order('id').range(a,a+n-1);if(error)fail(error);data.forEach(r=>m.set(r.id,toDoc(col,r)));if(data.length<n)break}cache[col]=m}
  const dropImg=id=>{if(id)sb.storage.from('screens').remove([id]).catch(()=>{})};
- return{reload:async()=>{const cs=Object.keys(subs);await Promise.all(cs.map(load));cs.forEach(emit)},
+ const dump=async()=>{const o={};for(const[t,n]of[['facilities',1000],['rooms',1000],['records',500],['waves',50],['protocols',1000]]){const L=[];for(let a=0;;a+=n){const{data,error}=await sb.from(t).select('*').order('id').range(a,a+n-1);if(error)fail(error);L.push(...data);if(data.length<n)break}o[t]=L}return o};
+ return{dump,reload:async()=>{const cs=Object.keys(subs);await Promise.all(cs.map(load));cs.forEach(emit)},
   collection:col=>({onSnapshot:f=>{(subs[col]=subs[col]||[]).push(f)}}),
   doc:path=>{const[col,id]=path.split('/');return{
    set:async d=>{const{error}=await sb.from(T[col]).upsert(toRow(col,id,d));if(error)fail(error);const c=cache[col];if(c){const o=c.get(id);if(o&&o.imageId&&o.imageId!==d.imageId)dropImg(o.imageId);c.set(id,JSON.parse(JSON.stringify(d)));emit(col)}},
@@ -548,6 +585,13 @@ function makeDb(sb){const T={hospitals:'facilities',rooms:'rooms',records:'recor
    const db=makeDb(sb);S.db=db;
    S.assets={upload:async(f,hid)=>{const id=hid+'/'+uid()+'.'+(f.type.split('/')[1]||'png');const{error}=await sb.storage.from('screens').upload(id,f,{contentType:f.type});if(error)throw error;return{id}},
     show:async(im,id)=>{const{data}=await sb.storage.from('screens').createSignedUrl(id,3600);if(data)im.src=data.signedUrl;else im.alt='画像を表示できません'}};
+   $('#bkSave').onclick=async()=>{const b=$('#bkSave'),note=t=>$('#bkNote').textContent=t;b.disabled=true;note('データを集めています…');
+    try{const raw=await db.dump();let n=0;const all=raw.records.filter(r=>r.data.imageId).length;
+     const img=async id=>{note('画像を集めています…（'+(++n)+'/'+all+'）');for(let k=0;k<2;k++){try{const{data}=await sb.storage.from('screens').download(id);if(data)return new Uint8Array(await data.arrayBuffer())}catch(e){}}return null};
+     const now=new Date(),r=await buildBackup(raw,img,user.email,now),u=URL.createObjectURL(makeZip(r.files,now)),a=document.createElement('a');
+     a.href=u;a.download='X線出力管理_バックアップ_'+today().replace(/-/g,'')+'_'+pad(now.getHours())+pad(now.getMinutes())+'.zip';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);
+     note('保存しました：'+Object.entries(r.cnt).map(([k,v])=>k+' '+v).join('、')+(r.miss.length?'。画像'+r.miss.length+'件は取得できませんでした。もう一度お試しください。':''))}
+    catch(e){note('保存できませんでした。'+(e&&e.code==='42501'?'権限がありません。':/fetch|network/i.test(e&&e.message)?'通信できませんでした。':(e&&e.message||'')))}finally{b.disabled=false}};
    const sub=(col,arr,f)=>db.collection(col).onSnapshot(s=>{S[arr]=s.docs.map(d=>f({id:d.id,...d.data()}));renderAll();mDefaults()});
    const same=x=>x;sub('hospitals','H',same);sub('rooms','R',same);sub('records','X',norm);sub('protocols','P',same);
    if(!S.hid)S.hid=prof.facility_id;
