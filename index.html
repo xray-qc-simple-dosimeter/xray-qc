@@ -147,6 +147,7 @@ td input{min-height:40px;padding:6px 8px;text-align:right;width:5.8em}
    <div><label for="mDate">測定日</label><input id="mDate" type="date"></div>
    <div><label for="mDist">測定距離（cm）</label><input id="mDist" inputmode="decimal"></div>
    <div><label for="mWho">測定者</label><input id="mWho"></div>
+   <div><label for="mDos">線量計の番号</label><input id="mDos" placeholder="例：No.3"></div>
   </div>
   <div class="scroll" style="margin-top:14px"><table><thead>
    <tr><th colspan="3">設定条件</th><th colspan="4" class="grp">simple_dosimeter2 の表示値</th><th colspan="2" class="grp">自動計算</th><th></th></tr>
@@ -267,12 +268,15 @@ td input{min-height:40px;padding:6px 8px;text-align:right;width:5.8em}
    <div><label for="rGen">高電圧発生装置 型式</label><input id="rGen" placeholder="例：UD150L-40"></div>
    <div><label for="rGenSn">発生装置 製造番号</label><input id="rGenSn"></div>
    <div><label for="rGenDate">発生装置 設置年</label><input id="rGenDate" placeholder="例：2004"></div>
-   <div><label for="rDist">測定距離（cm）</label><input id="rDist" inputmode="decimal" placeholder="例：100"></div>
-   <div><label for="rDosim">使用線量計</label><input id="rDosim" placeholder="例：simple_dosimeter2（ESP32）"></div>
+   <div><label for="rDist">測定距離（cm）</label><input id="rDist" inputmode="decimal" placeholder="空欄なら100"></div>
+   <div><label for="rDosim">使用線量計の番号</label><input id="rDosim" placeholder="例：No.3"></div>
   </div>
   <h3 style="margin-top:18px;font-size:16px">X線管装置（1つの発生装置に複数あれば、それぞれ登録）</h3>
   <div class="scroll"><table><thead><tr><th>名前</th><th>型式</th><th>製造番号</th><th>交換（設置）日</th><th>総ろ過 mmAl</th><th></th></tr></thead><tbody id="rTubes"></tbody></table></div>
   <div class="row" style="margin-top:8px"><button id="rTubeAdd">X線管装置を追加</button></div>
+  <h4 style="margin:16px 0 4px">この撮影室でよく使う条件（任意・3つまで）</h4>
+  <p class="mini" style="margin:0 0 6px">測定入力の「標準手順」で、全病院共通の10回のあとに自動で並びます。</p>
+  <div id="rOpt" style="display:grid;grid-template-columns:repeat(3,minmax(0,140px));gap:6px 10px"></div>
   <div style="margin-top:12px"><label class="mini" for="rNotes">備考（X線管装置交換履歴など）</label><textarea id="rNotes" rows="2"></textarea></div>
   <div class="row"><button class="pri" id="rSave">検査室を保存</button><button id="rNew">新規に戻す</button><span class="mini" id="rMode"></span></div>
   <div class="scroll" style="margin-top:14px"><table class="stack"><thead><tr><th>検査室</th><th>装置</th><th>発生装置</th><th>X線管装置</th><th></th></tr></thead><tbody id="roomList"></tbody></table></div>
@@ -309,12 +313,16 @@ const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const COLORS=['#1b7fc4','#ff7a1a','#2a9d5c','#8e44ad','#c0392b','#d4a017','#16a3a3','#6b7a8f'];
 const TEST={repro:'再現性',kvma:'管電圧・管電流',time:'撮影時間',free:'自由入力',wave:'出力波形'};
 const P=(kV,mA,ms,n=1)=>({kV,mA,ms,n});
-const BUILTIN=[{id:'std',name:'標準手順（70 kV・200 mA・50 ms×5回 → 照射時間10・200 ms → 120 kVで10・50・200 ms）',steps:[P(70,200,50,5),P(70,200,10),P(70,200,200),P(120,200,10),P(120,200,50),P(120,200,200)]},
+const BUILTIN=[{id:'std',name:'標準手順（全病院共通の10回＋この撮影室でよく使う条件）',steps:[P(70,200,50,5),P(70,200,10),P(70,200,200),P(120,200,10),P(120,200,50),P(120,200,200)]},
  {id:'repro',name:'再現性（80 kV・200 mA・50 ms×5回）',steps:[P(80,200,50,5)]},
  {id:'kvma',name:'管電圧・管電流特性',steps:[P(60,200,50),P(80,100,50),P(80,160,50),P(80,200,50),P(100,200,50),P(120,200,50)]},
  {id:'time',name:'撮影時間特性（80 kV・200 mA・10/50/100 ms）',steps:[P(80,200,10),P(80,200,50),P(80,200,100)]},
  {id:'free',name:'自由入力',steps:[P(null,null,null)]}];
-const protos=()=>[...BUILTIN,...S.P.filter(p=>p.hospitalId===S.hid)];
+const STD_CM=100;
+const optOf=r=>(r&&Array.isArray(r.opt)?r.opt:[]).filter(o=>o.kV&&o.mA&&o.ms);
+const stdProto=()=>{const o=optOf(S.R.find(r=>r.id===S.rid));return o.length?{...BUILTIN[0],nOpt:o.length,steps:[...BUILTIN[0].steps,...o.map(x=>P(x.kV,x.mA,x.ms))]}:BUILTIN[0]};
+const isBuiltin=p=>BUILTIN.some(b=>b.id===p.id);
+const protos=()=>[stdProto(),...BUILTIN.slice(1),...S.P.filter(p=>p.hospitalId===S.hid)];
 const protoName=x=>{if(x.type==='wave')return '出力波形';const p=protos().find(p=>p.id===x.test);return p?p.name.replace(/（.*$/,''):(x.protocolName||TEST[x.test]||'')};
 const S={db:null,assets:null,H:[],R:[],X:[],P:[],hid:'',rid:'',tid:'',got:{h:0,r:0,x:0},waves:{}};
 function msg(t,keep){const m=$('#msg');m.textContent=t;m.style.display=t?'block':'none';clearTimeout(msg.t);if(t&&!keep)msg.t=setTimeout(()=>msg(''),6000)}
@@ -340,12 +348,12 @@ async function buildBackup(raw,getImg,who,now=new Date()){
  const hn=id=>H.get(id)?.name||'',tube=(rm,tid)=>{const a=tubesOf(rm);return(a.find(t=>t.id===tid)||(tid?null:a[0]))?.name||''};
  const X=raw.records.map(r=>norm({...r.data,id:r.id,hid:r.facility_id,rm:Rm.get(r.room_id)})).sort((a,b)=>hn(a.hid).localeCompare(hn(b.hid),'ja')||(a.rm?.name||'').localeCompare(b.rm?.name||'','ja')||(a.date||'').localeCompare(b.date||''));
  const files=[],used=new Set(),miss=[];const uniq=(dir,base,ext)=>{let n=dir+base+ext,i=2;while(used.has(n))n=dir+base+'_'+(i++)+ext;used.add(n);return n};
- const L=[['病院','検査室','X線管装置','測定手順','測定日','測定者','測定距離cm','kV','mA','ms','線量mGy','線量率mGy/s','照射時間ms','パルス数','μGy/mAs','時間誤差%','備考','波形ファイル','画像ファイル','記録ID']];
+ const L=[['病院','検査室','X線管装置','測定手順','測定日','測定者','測定距離cm','線量計','kV','mA','ms','線量mGy','線量率mGy/s','照射時間ms','パルス数','μGy/mAs','μGy/mAs（100cm換算）','時間誤差%','備考','波形ファイル','画像ファイル','記録ID']];
  let nw=0,ni=0;
  for(const x of X){const tn=tube(x.rm,x.tubeId),r0=(x.rows||[])[0]||x,base=[x.date,hn(x.hid),x.rm?.name,tn,r0.kV!=null?cond(r0):''].map(safeName).filter(Boolean).join('_');let wf='',im='';
   const w=W.get(x.id);if(w&&Array.isArray(w.t)){wf=uniq('出力波形/',base,'.csv');files.push({name:wf,data:csvOf([['時間 [ms]','線量率 [mGy/s]'],...w.t.map((t,i)=>[t,w.r[i]])])});nw++}
   if(x.imageId){const b=await getImg(x.imageId);if(b){im=uniq('画面画像/',base,'.'+(x.imageId.split('.').pop()||'png'));files.push({name:im,data:b});ni++}else{im='（取得できませんでした）';miss.push(x.date+' '+hn(x.hid)+' '+(x.rm?.name||''))}}
-  for(const r of x.rows&&x.rows.length?x.rows:[{}])L.push([hn(x.hid),x.rm?.name,tn,protoName(x),x.date,x.who,x.distance,r.kV,r.mA,r.ms,r.dose,r.rate,r.time,r.pulse,perMAs(r)==null?'':perMAs(r).toFixed(2),terr(r)==null?'':terr(r).toFixed(1),x.notes,wf,im,x.id])}
+  for(const r of x.rows&&x.rows.length?x.rows:[{}])L.push([hn(x.hid),x.rm?.name,tn,protoName(x),x.date,x.who,x.distance,x.dosim||'',r.kV,r.mA,r.ms,r.dose,r.rate,r.time,r.pulse,perMAs(r)==null?'':perMAs(r).toFixed(2),perMAs(r)==null||!x.distance?'':(perMAs(r)*(x.distance/100)**2).toFixed(2),terr(r)==null?'':terr(r).toFixed(1),x.notes,wf,im,x.id])}
  const T=[['病院','病院コード','検査室','装置（販売名）','製造販売業者','装置設置日','高電圧発生装置 型式','発生装置 製造番号','発生装置 設置年','測定距離cm','使用線量計','備考','X線管装置','X線管装置 型式','X線管装置 製造番号','X線管装置 交換（設置）日','総ろ過 mmAl']];
  for(const h of raw.facilities){const rs=[...Rm.values()].filter(r=>r.hid===h.id);if(!rs.length)T.push([h.name,h.code]);for(const r of rs)for(const t of tubesOf(r))T.push([h.name,h.code,...Object.values(RF).map(k=>r[k]),...TF.map(k=>t[k])])}
  const stamp=now.getFullYear()+'-'+pad(now.getMonth()+1)+'-'+pad(now.getDate())+' '+pad(now.getHours())+':'+pad(now.getMinutes());
@@ -420,15 +428,15 @@ function renderSel(){
  $('#k3').textContent=String(all.length);const tb=ts.find(t=>t.id===S.tid);$('#k4').textContent=tb?tb.name+(tb.date?'（'+tb.date+'）':''):'—';
  $('#mTarget').textContent=r?'測定する装置：'+r.name+'　'+(tb?tb.name:''):'';
 }
-$('#selH').onchange=e=>{S.hid=e.target.value;S.rid='';S.tid='';renderAll();mDefaults()};
-$('#selR').onchange=e=>{S.rid=e.target.value;S.tid='';renderAll();mDefaults()};
+$('#selH').onchange=e=>{S.hid=e.target.value;S.rid='';S.tid='';if(!mEdit){$('#mDist').value='';$('#mDos').value=''}renderAll();mDefaults()};
+$('#selR').onchange=e=>{S.rid=e.target.value;S.tid='';if(!mEdit){$('#mDist').value='';$('#mDos').value=''}renderAll();mDefaults()};
 $('#selT').onchange=e=>{S.tid=e.target.value;renderAll()};
 
 /* ---------- measurement input ---------- */
 const MF=['kV','mA','ms','dose','rate','time','pulse'];
 let mTest='std',mEdit=null;
 let mTestSet=false;
-function renderProtoSel(){const ps=protos();if(!ps.find(p=>p.id===mTest))mTest='std';$('#mProto').innerHTML=ps.map(p=>`<option value="${esc(p.id)}"${p.id===mTest?' selected':''}>${esc(p.name)}${BUILTIN.includes(p)?'':'（登録した手順）'}</option>`).join('');const p=ps.find(p=>p.id===mTest);$('#mProtoDesc').textContent=p?'照射の順番：'+p.steps.map(s=>s.kV==null?'自由':`${s.kV}kV ${s.mA}mA ${s.ms}ms${s.n>1?'×'+s.n+'回':''}`).join(' → '):'';$('#mProtoDel').disabled=!p||BUILTIN.includes(p)}
+function renderProtoSel(){const ps=protos();if(!ps.find(p=>p.id===mTest))mTest='std';$('#mProto').innerHTML=ps.map(p=>`<option value="${esc(p.id)}"${p.id===mTest?' selected':''}>${esc(p.name)}${isBuiltin(p)?'':'（登録した手順）'}</option>`).join('');const p=ps.find(p=>p.id===mTest);$('#mProtoDesc').textContent=p?'照射の順番：'+p.steps.map((s,i)=>(p.nOpt&&i===p.steps.length-p.nOpt?'【ここから、よく使う条件】':'')+(s.kV==null?'自由':`${s.kV}kV ${s.mA}mA ${s.ms}ms${s.n>1?'×'+s.n+'回':''}`)).join(' → ')+(p.id==='std'?'　／　距離は '+STD_CM+' cm（焦点から検出器の印まで）':''):'';$('#mProtoDel').disabled=!p||isBuiltin(p)}
 function mSetTest(t){mTest=t;renderProtoSel()}
 function mFill(rows){$('#mRows').innerHTML=rows.map(r=>'<tr>'+MF.map((f,i)=>`<td${i===3?' class="grp"':''}><input data-f="${f}" inputmode="decimal" value="${esc(r[f]??'')}" aria-label="${f}"${i<3?' class="set"':''}></td>`).join('')+'<td class="grp" data-x>—</td><td data-e>—</td><td><button data-rm aria-label="行を削除">×</button></td></tr>').join('');mCalc()}
 function mRead(){return[...$('#mRows').rows].map(tr=>{const o={};MF.forEach(f=>o[f]=num(tr.querySelector(`[data-f=${f}]`).value));return o})}
@@ -436,8 +444,8 @@ const hasVals=()=>mRead().some(r=>r.dose!=null||r.rate!=null||r.time!=null);
 function mPreset(t){const p=protos().find(p=>p.id===t)||BUILTIN[0];const rows=[];p.steps.forEach(st=>{for(let i=0;i<(st.n||1);i++)rows.push({kV:st.kV,mA:st.mA,ms:st.ms,pulse:1})});mFill(rows)}
 function mCalc(){const rows=mRead();[...$('#mRows').rows].forEach((tr,i)=>{tr.querySelector('[data-x]').textContent=fmt(perMAs(rows[i]),1);const e=terr(rows[i]);tr.querySelector('[data-e]').textContent=e==null?'—':(e>=0?'+':'')+e.toFixed(1)+'%'});
  const sm=summary({type:'meas',test:mTest,rows});$('#mSum').innerHTML=sm==='—'?'<span class="mini">値を入力すると、ここに結果が出ます。</span>':sm+groupTable(rows)}
-function mDefaults(){if(mEdit)return;const r=room();if(r&&r.distance&&!$('#mDist').value)$('#mDist').value=r.distance}
-function mClear(){mEdit=null;mWaves=[];$('#mDate').value=today();$('#mNotes').value='';$('#mMode').textContent='';$('#mDist').value=room()?.distance||'';mPreset(mTest)}
+function mDefaults(){if(mEdit)return;const r=room();if(!$('#mDist').value)$('#mDist').value=r&&r.distance||STD_CM;if(r&&r.dosimeter&&!$('#mDos').value)$('#mDos').value=r.dosimeter;if(!hasVals()){renderProtoSel();mPreset(mTest)}}
+function mClear(){mEdit=null;mWaves=[];$('#mDate').value=today();$('#mNotes').value='';$('#mMode').textContent='';$('#mDist').value=room()?.distance||STD_CM;$('#mDos').value=room()?.dosimeter||'';mPreset(mTest)}
 $('#mProto').onchange=e=>{const t=e.target.value;if(hasVals()&&!mEdit){mSetTest(t);msg('入力済みの値があります。表の条件を手順に合わせるには「手順の条件に戻す」を押してください。');mCalc();return}mSetTest(t);mPreset(t)};
 $('#mProtoSave').onclick=async()=>{const name=$('#mProtoName').value.trim();if(!name){msg('手順の名前を入力してください。');return}if(!S.hid){msg('先に病院を登録してください。');return}const steps=[];for(const r of mRead()){if(r.kV==null&&r.mA==null&&r.ms==null)continue;const l=steps[steps.length-1];if(l&&l.kV===r.kV&&l.mA===r.mA&&l.ms===r.ms)l.n++;else steps.push(P(r.kV,r.mA,r.ms))}if(!steps.length){msg('表に条件（kV・mA・ms）を入れてください。');return}const id='p'+uid();if(await put('protocols/'+id,{hospitalId:S.hid,name,steps,createdAt:new Date().toISOString()})){mTest=id;$('#mProtoName').value='';msg('測定手順「'+name+'」を登録しました。')}};
 $('#mProtoDel').onclick=e=>{const p=S.P.find(p=>p.id===mTest);if(!p)return;doDelete(e.target,async()=>{if(await del('protocols/'+p.id)){mSetTest('std');msg('測定手順を削除しました。')}})};
@@ -462,15 +470,19 @@ $('#mCsv').onchange=async e=>{const fs=[...e.target.files].sort((a,b)=>a.name.lo
 async function mSaveWaves(rec,all){if(!$('#mCsvWave').checked||!mWaves.length)return 0;let k=0;for(const w of mWaves){const r=all[w.row];if(!r||r.dose==null)continue;const met=analyze(w.t,w.r);if(met){met.dose=w.sd.dose*1000;met.dur=w.sd.time;met.pulse=w.sd.pulse;met.rate=w.sd.rate}const id=uid();const n=w.t.length,st=Math.ceil(n/2000),tt=[],rr=[];for(let j=0;j<n;j+=st){tt.push(w.t[j]);rr.push(w.r[j])}
  if(!(await put('waves/'+id,{t:tt,r:rr,hospitalId:rec.hospitalId})))break;S.waves[id]={t:tt,r:rr};if(await put('records/'+id,{type:'wave',tubeId:rec.tubeId,roomId:rec.roomId,hospitalId:rec.hospitalId,date:rec.date,kV:r.kV,mA:r.mA,ms:r.ms,notes:protoName(rec)+'の測定時に取り込み（'+w.name+'）',imageId:null,hasData:true,met,rows:[{kV:r.kV,mA:r.mA,ms:r.ms,dose:r.dose,rate:r.rate,time:r.time,pulse:r.pulse}],createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()}))k++}mWaves=[];return k}
 $('#mNew').onclick=mClear;
-$('#mSave').onclick=async()=>{if(needRoom())return;const all=mRead(),rows=all.filter(r=>r.dose!=null||r.rate!=null||r.time!=null);if(!rows.some(r=>r.dose!=null)){msg('線量を入力してください。');return}const id=mEdit||uid(),old=S.X.find(x=>x.id===id);
- const d={type:'meas',test:mTest,protocolName:(protos().find(p=>p.id===mTest)||{}).name||'',tubeId:old?tubeOf(old):S.tid,roomId:old?old.roomId:S.rid,hospitalId:old?old.hospitalId:S.hid,date:$('#mDate').value||today(),distance:num($('#mDist').value),who:$('#mWho').value.trim(),rows,notes:$('#mNotes').value.trim(),unit:'mGy',createdAt:old?.createdAt||new Date().toISOString(),updatedAt:new Date().toISOString()};
+const mSaveBtn=$('#mSave');
+mSaveBtn.onclick=async()=>{if(needRoom())return;const all=mRead(),rows=all.filter(r=>r.dose!=null||r.rate!=null||r.time!=null);if(!rows.some(r=>r.dose!=null)){msg('線量を入力してください。');return}
+ const cm=num($('#mDist').value);if(!cm){msg('測定距離を入力してください（焦点から検出器の印まで）。');$('#mDist').focus();return}if(!$('#mDos').value.trim()){msg('線量計の番号を入力してください。病院どうしを比べるときに使います。');$('#mDos').focus();return}
+ if(mTest==='std'&&cm!==STD_CM&&mSaveBtn.dataset.cm!==String(cm)){mSaveBtn.dataset.cm=String(cm);msg('測定距離が '+cm+' cm になっています。共通の距離は '+STD_CM+' cm です。本当に '+cm+' cm で測ったなら、もう一度「保存」を押してください。',1);return}
+ delete mSaveBtn.dataset.cm;const id=mEdit||uid(),old=S.X.find(x=>x.id===id);
+ const d={type:'meas',test:mTest,protocolName:(protos().find(p=>p.id===mTest)||{}).name||'',tubeId:old?tubeOf(old):S.tid,roomId:old?old.roomId:S.rid,hospitalId:old?old.hospitalId:S.hid,date:$('#mDate').value||today(),distance:num($('#mDist').value),who:$('#mWho').value.trim(),dosim:$('#mDos').value.trim(),rows,notes:$('#mNotes').value.trim(),unit:'mGy',createdAt:old?.createdAt||new Date().toISOString(),updatedAt:new Date().toISOString()};
  if(await put('records/'+id,d)){const k=await mSaveWaves(d,all);msg('測定を保存しました。'+(k?'波形'+k+'件も保存しました。':''));mClear()}};
-function mLoad(x){mEdit=x.id;mSetTest(x.test||'free');$('#mDate').value=x.date||'';$('#mDist').value=x.distance??'';$('#mWho').value=x.who||'';$('#mNotes').value=x.notes||'';mFill(x.rows||[]);$('#mMode').textContent='編集中：'+x.date+'（'+protoName(x)+'）';location.hash='#input';scrollTo({top:0})}
+function mLoad(x){mEdit=x.id;mSetTest(x.test||'free');$('#mDate').value=x.date||'';$('#mDist').value=x.distance??'';$('#mWho').value=x.who||'';$('#mDos').value=x.dosim||'';$('#mNotes').value=x.notes||'';mFill(x.rows||[]);$('#mMode').textContent='編集中：'+x.date+'（'+protoName(x)+'）';location.hash='#input';scrollTo({top:0})}
 
 /* ---------- records & trend ---------- */
 function renderRecords(){const a=recs('all').reverse();$('#rList').innerHTML=a.length?a.map(x=>`<tr><td>${esc(x.date)}</td><td>${esc(protoName(x))}</td><td style="white-space:normal;text-align:left">${[...new Set((x.rows||[]).map(cond))].map(esc).join('<br>')||esc(cond(x))}</td><td style="white-space:normal">${summary(x)}</td><td>${esc(x.notes)}</td><td class="acts">${x.type==='wave'?'<a href="#wave">波形へ</a>':`<button data-ed="${esc(x.id)}">編集</button>`} ${delBtn('records/'+x.id)}</td></tr>`).join(''):'<tr><td colspan="6" class="empty">まだ記録がありません。「測定入力」から登録してください。</td></tr>'}
 $('#rList').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.ed)mLoad(S.X.find(x=>x.id===b.dataset.ed));if(b.dataset.del){const id=b.dataset.del.split('/')[1];doDelete(b,async()=>{if(await del('records/'+id)&&S.X.find(x=>x.id===id)?.type==='wave')del('waves/'+id)})}});
-function trendData(){const t=$('#tType').value,g={},cmp=$('#tCmp').value==='all';for(const x of recs(t,S.rid,cmp?null:S.tid)){const pre=cmp?tubeName(x.roomId,tubeOf(x))+' ':'';const ts=Date.parse(x.date+'T00:00:00');if(!isFinite(ts))continue;const by={};for(const r of x.rows||[]){const v=perMAs(r);if(v!=null)(by[cond(r)]=by[cond(r)]||[]).push(v)}for(const k in by){const v=by[k].reduce((a,b)=>a+b,0)/by[k].length;(g[pre+k]=g[pre+k]||[]).push([ts,v,x.date])}}for(const k in g)g[k].sort((a,b)=>a[0]-b[0]);return g}
+function trendData(){const t=$('#tType').value,g={},cmp=$('#tCmp').value==='all';for(const x of recs(t,S.rid,cmp?null:S.tid)){const pre=cmp?tubeName(x.roomId,tubeOf(x))+' ':'';const ts=Date.parse(x.date+'T00:00:00');if(!isFinite(ts))continue;const by={};for(const r of x.rows||[]){const v=perMAs(r);if(v!=null){const ck=cond(r)+(x.distance&&x.distance!==STD_CM?'（'+x.distance+'cm）':'');(by[ck]=by[ck]||[]).push(v)}}for(const k in by){const v=by[k].reduce((a,b)=>a+b,0)/by[k].length;(g[pre+k]=g[pre+k]||[]).push([ts,v,x.date])}}for(const k in g)g[k].sort((a,b)=>a[0]-b[0]);return g}
 function drawTrend(){if(!$('#records').classList.contains('on'))return;const g=trendData(),th=num($('#tTh').value)||20;const keys=Object.keys(g).sort();
  chart($('#tChart'),keys.map(k=>({n:k,p:g[k]})),{date:1,dots:1,legend:1,yl:'出力 [μGy/mAs]'});
  $('#tTable').innerHTML=keys.length?keys.map(k=>{const a=g[k],b=a[0],l=a[a.length-1],ch=(l[1]/b[1]-1)*100;return `<tr><td>${esc(k)}</td><td>${esc(b[2])}</td><td>${fmt(b[1],1)}</td><td>${esc(l[2])}</td><td>${fmt(l[1],1)}</td><td>${a.length>1?(ch>=0?'+':'')+ch.toFixed(1)+'%':'—'}</td><td>${a.length<2?'—':Math.abs(ch)<=th?'<span class="ok">範囲内</span>':'<span class="ng">要確認</span>'}</td></tr>`}).join(''):'<tr><td colspan="7" class="empty">この装置・試験の記録がありません。</td></tr>'}
@@ -543,6 +555,9 @@ $('#wList').addEventListener('click',async e=>{const c=e.target.closest('[data-s
 
 /* ---------- ledger ---------- */
 let hEdit=null,rEdit=null;
+const oFill=a=>{$('#rOpt').innerHTML='<span class="mini">管電圧 kV</span><span class="mini">管電流 mA</span><span class="mini">時間 ms</span>'+[0,1,2].map(i=>['kV','mA','ms'].map(k=>`<input data-o="${i}" data-k="${k}" inputmode="decimal" aria-label="よく使う条件${i+1} ${k}" value="${esc(a&&a[i]&&a[i][k]||'')}">`).join('')).join('')};
+const oRead=()=>[0,1,2].map(i=>{const o={};for(const e of $('#rOpt').querySelectorAll(`[data-o="${i}"]`))o[e.dataset.k]=num(e.value);return o}).filter(o=>o.kV!=null||o.mA!=null||o.ms!=null);
+oFill([]);
 const RF={rName:'name',rDevice:'device',rMaker:'maker',rInstall:'installDate',rGen:'generator',rGenSn:'generatorSn',rGenDate:'generatorDate',rDist:'distance',rDosim:'dosimeter',rNotes:'notes'};
 const TF=['name','model','sn','date','filt'];
 function tFill(ts){$('#rTubes').innerHTML=ts.map(t=>`<tr data-id="${esc(t.id)}">${TF.map(f=>`<td><input data-tf="${f}" value="${esc(t[f]??'')}" aria-label="${f}" style="width:${f==='name'?'7em':f==='filt'?'5em':'9em'};text-align:left"></td>`).join('')}<td><button data-trm aria-label="X線管装置を削除">×</button></td></tr>`).join('')}
@@ -557,11 +572,11 @@ function renderLedger(){
  $('#hMode').textContent=hEdit?'編集中：'+(S.H.find(h=>h.id===hEdit)?.name||''):'';$('#rMode').textContent=rEdit?'編集中：'+(S.R.find(r=>r.id===rEdit)?.name||''):'';}
 $('#hSave').onclick=async()=>{const name=$('#hName').value.trim();if(!name){msg('病院名を入力してください。');return}const id=hEdit||uid();if(await put('hospitals/'+id,{name,code:$('#hCode').value.trim()})){S.hid=id;hEdit=null;$('#hName').value=$('#hCode').value='';msg('病院を保存しました。')}};
 $('#hNew').onclick=()=>{hEdit=null;$('#hName').value=$('#hCode').value='';renderLedger()};
-$('#rSave').onclick=async()=>{if(!S.hid){msg('先に病院を登録してください。');return}const d={hospitalId:S.hid};for(const k in RF)d[RF[k]]=$('#'+k).value.trim();d.tubes=tRead();if(!d.name){msg('検査室名を入力してください。');return}if(rEdit){const old=S.R.find(r=>r.id===rEdit);if(old)d.hospitalId=old.hospitalId}const id=rEdit||uid();if(await put('rooms/'+id,d)){S.rid=id;rEdit=null;for(const k in RF)$('#'+k).value='';tFill([{id:'t1',name:'X線管装置1'}]);msg('検査室を保存しました。')}};
-$('#rNew').onclick=()=>{rEdit=null;for(const k in RF)$('#'+k).value='';tFill([{id:'t1',name:'X線管装置1'}]);renderLedger()};
+$('#rSave').onclick=async()=>{if(!S.hid){msg('先に病院を登録してください。');return}const d={hospitalId:S.hid};for(const k in RF)d[RF[k]]=$('#'+k).value.trim();d.tubes=tRead();d.opt=oRead();if(d.opt.some(o=>!o.kV||!o.mA||!o.ms)){msg('よく使う条件は、kV・mA・ms の3つとも入れてください。');return}if(!d.name){msg('検査室名を入力してください。');return}if(rEdit){const old=S.R.find(r=>r.id===rEdit);if(old)d.hospitalId=old.hospitalId}const id=rEdit||uid();if(await put('rooms/'+id,d)){S.rid=id;rEdit=null;for(const k in RF)$('#'+k).value='';tFill([{id:'t1',name:'X線管装置1'}]);oFill([]);mDefaults();msg('検査室を保存しました。')}};
+$('#rNew').onclick=()=>{rEdit=null;for(const k in RF)$('#'+k).value='';tFill([{id:'t1',name:'X線管装置1'}]);oFill([]);renderLedger()};
 for(const el of[$('#ledger'),$('#admin')])el.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
  if(b.dataset.eh){const h=S.H.find(x=>x.id===b.dataset.eh);hEdit=h.id;$('#hName').value=h.name||'';$('#hCode').value=h.code||'';renderLedger();$('#hName').focus()}
- if(b.dataset.er){const r=S.R.find(x=>x.id===b.dataset.er);rEdit=r.id;for(const k in RF)$('#'+k).value=r[RF[k]]||'';tFill(tubesOf(r));renderLedger();$('#rName').focus()}
+ if(b.dataset.er){const r=S.R.find(x=>x.id===b.dataset.er);rEdit=r.id;for(const k in RF)$('#'+k).value=r[RF[k]]||'';tFill(tubesOf(r));oFill(r.opt);renderLedger();$('#rName').focus()}
  if(b.dataset.del){const p=b.dataset.del;if(p.startsWith('hospitals/')&&S.R.some(r=>'hospitals/'+r.hospitalId===p)){msg('検査室が登録されている病院は削除できません。');return}if(p.startsWith('rooms/')&&S.X.some(x=>'rooms/'+x.roomId===p)){msg('記録が残っている検査室は削除できません。');return}doDelete(b,()=>del(p))}});
 
 /* ---------- data ---------- */
