@@ -96,7 +96,7 @@ body.locked #gate{display:block}
  </div>
 </header>
 <nav><div class="wrap" id="tabs">
- <a href="#input">測定入力</a><a href="#records">記録・グラフ</a><a href="#wave">出力波形</a><a href="#ledger">装置台帳</a>
+ <a href="#input">測定入力</a><a href="#records">記録・グラフ</a><a href="#wave">出力波形</a><a href="#ledger">装置台帳</a><a href="#admin" id="tabAdmin" hidden>管理者</a>
 </div></nav>
 <div class="wrap"><p id="msg" role="status"></p></div>
 
@@ -218,9 +218,36 @@ td input{min-height:40px;padding:6px 8px;text-align:right;width:5.8em}
  <div id="wImgs" class="grid" style="margin-top:12px"></div>
 </section>
 
+<section id="admin">
+ <h2>管理者</h2>
+ <p class="lead">病院と、システムを使う人を登録します。この画面は管理者だけに表示されます。</p>
+ <div id="aHosp"></div>
+ <div class="box" id="aBox">
+  <h3 id="aTitle">利用者を登録する</h3>
+  <div class="grid">
+   <div><label for="aFac">病院</label><select id="aFac"></select></div>
+   <div><label for="aName">お名前（任意）</label><input id="aName" autocomplete="off" placeholder="例：放射線部 担当者"></div>
+   <div><label for="aMail">メールアドレス</label><input id="aMail" type="email" autocomplete="off" placeholder="例：tanto@example.jp"></div>
+   <div><label for="aKind">種類</label><select id="aKind"><option value="member">利用者（自分の病院だけ）</option><option value="admin">管理者（全部の病院・利用者の登録）</option><option value="owner">主管理者（管理者の登録もできる）</option></select></div>
+  </div>
+  <p class="mini" id="aKindNote" style="margin:10px 0 0"></p>
+  <div class="row"><button class="pri" id="aSave">登録する</button><button id="aCancel" hidden>やめる</button></div>
+ </div>
+ <div class="box" id="aDone" hidden style="border:2px solid var(--ink)">
+  <h3 id="aDoneT"></h3>
+  <p style="margin:0 0 8px">初期パスワードです。<b>この画面を閉じると、もう表示できません。</b>電話など、メールとは別の方法で本人に伝えてください。</p>
+  <p id="aPw" style="font-family:ui-monospace,Consolas,monospace;font-size:26px;font-weight:700;letter-spacing:.06em;margin:0 0 10px;user-select:all;overflow-wrap:anywhere"></p>
+  <div class="row"><button id="aCopyPw">パスワードをコピー</button><button id="aCopyMail">お知らせメールの文をコピー</button><button id="aClose">伝えたので閉じる</button></div>
+ </div>
+ <h3 style="margin-top:28px">登録している人</h3>
+ <div class="grid"><div><label for="aFilter">病院で絞り込む</label><select id="aFilter"></select></div></div>
+ <div class="scroll" style="margin-top:10px"><table class="stack"><thead><tr><th>病院</th><th>お名前</th><th>メールアドレス</th><th>種類</th><th>最後のログイン</th><th>パスワード</th><th></th></tr></thead><tbody id="aList"></tbody></table></div>
+ <details style="margin-top:20px"><summary style="cursor:pointer">操作の記録（最近の50件）</summary><div class="scroll" style="margin-top:8px"><table class="stack"><thead><tr><th>日時</th><th>操作した人</th><th>操作</th><th>相手</th><th>内容</th></tr></thead><tbody id="aLog"></tbody></table></div></details>
+</section>
+
 <section id="ledger">
  <h2>装置台帳</h2>
- <p class="lead">病院を登録し、その下に検査室（装置）を登録します。出力はX線管装置で変わるので、X線管装置の型式・製造番号と交換日は必ず残してください。</p>
+ <p class="lead">検査室（装置）を登録します。出力はX線管装置で変わるので、X線管装置の型式・製造番号と交換日は必ず残してください。</p>
  <div class="box" id="hBox">
   <h3>病院</h3>
   <div class="grid">
@@ -291,7 +318,7 @@ const protos=()=>[...BUILTIN,...S.P.filter(p=>p.hospitalId===S.hid)];
 const protoName=x=>{if(x.type==='wave')return '出力波形';const p=protos().find(p=>p.id===x.test);return p?p.name.replace(/（.*$/,''):(x.protocolName||TEST[x.test]||'')};
 const S={db:null,assets:null,H:[],R:[],X:[],P:[],hid:'',rid:'',tid:'',got:{h:0,r:0,x:0},waves:{}};
 function msg(t,keep){const m=$('#msg');m.textContent=t;m.style.display=t?'block':'none';clearTimeout(msg.t);if(t&&!keep)msg.t=setTimeout(()=>msg(''),6000)}
-function errText(e){const c=e&&e.code,m=e&&e.message||String(e);if(c==='42501')return '保存できませんでした。この施設のデータを変更する権限がありません。';if(c==='23503')return '関連するデータがあるため、処理できませんでした（記録や検査室が残っている場合は先に削除してください）。';if(c==='PGRST301'||/JWT/i.test(m))return 'ログインの有効期限が切れました。入力内容を控えてから、ログインし直してください。';if(/fetch|network/i.test(m))return '通信できませんでした。ネットワークを確認して、もう一度お試しください。';return '処理できませんでした：'+m}
+function errText(e){const c=e&&e.code,m=e&&e.message||String(e);if(c==='42501')return '保存できませんでした。この施設のデータを変更する権限がありません。';if(c==='23503')return '関連するデータがあるため、処理できませんでした（記録・検査室・利用者が残っている場合は、先に削除してください）。';if(c==='PGRST301'||/JWT/i.test(m))return 'ログインの有効期限が切れました。入力内容を控えてから、ログインし直してください。';if(/fetch|network/i.test(m))return '通信できませんでした。ネットワークを確認して、もう一度お試しください。';return '処理できませんでした：'+m}
 try{const s=JSON.parse(localStorage.getItem('qc.sel')||'{}');S.hid=s.h||'';S.rid=s.r||'';S.tid=s.t||''}catch(e){}
 function keepSel(){try{localStorage.setItem('qc.sel',JSON.stringify({h:S.hid,r:S.rid,t:S.tid}))}catch(e){}}
 /* ---------- backup ---------- */
@@ -327,8 +354,8 @@ async function buildBackup(raw,getImg,who,now=new Date()){
  files.unshift({name:'はじめにお読みください.txt',data:'\ufeff'+txt},{name:'記録一覧.csv',data:csvOf(L)},{name:'装置台帳.csv',data:csvOf(T)},{name:'復元用データ.json',data:JSON.stringify({format:'xray-qc-backup',version:1,savedAt:now.toISOString(),tables:raw})});
  return{files,cnt,miss}}
 
-const TABS=['input','records','wave','ledger'];
-function route(){const h=location.hash.slice(1);const t=TABS.includes(h)?h:'input';$$('main section').forEach(s=>s.classList.toggle('on',s.id===t));$$('#tabs a').forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+t));if(t==='records')drawTrend();if(t==='wave')drawCompare()}
+const TABS=['input','records','wave','ledger','admin'];
+function route(){const h=location.hash.slice(1);const t=TABS.includes(h)&&(h!=='admin'||S.admin)?h:'input';$$('main section').forEach(s=>s.classList.toggle('on',s.id===t));$$('#tabs a').forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+t));if(t==='records')drawTrend();if(t==='wave')drawCompare()}
 addEventListener('hashchange',route);
 /* ---------- chart ---------- */
 function nice(a,b,n=5){if(a===b){b=a+1}const r=(b-a)/n,p=10**Math.floor(Math.log10(r)),f=r/p,s=(f<1.5?1:f<3?2:f<7?5:10)*p;const out=[];for(let v=Math.ceil(a/s)*s;v<=b+1e-9;v+=s)out.push(+v.toFixed(10));return out}
@@ -532,7 +559,7 @@ $('#hSave').onclick=async()=>{const name=$('#hName').value.trim();if(!name){msg(
 $('#hNew').onclick=()=>{hEdit=null;$('#hName').value=$('#hCode').value='';renderLedger()};
 $('#rSave').onclick=async()=>{if(!S.hid){msg('先に病院を登録してください。');return}const d={hospitalId:S.hid};for(const k in RF)d[RF[k]]=$('#'+k).value.trim();d.tubes=tRead();if(!d.name){msg('検査室名を入力してください。');return}if(rEdit){const old=S.R.find(r=>r.id===rEdit);if(old)d.hospitalId=old.hospitalId}const id=rEdit||uid();if(await put('rooms/'+id,d)){S.rid=id;rEdit=null;for(const k in RF)$('#'+k).value='';tFill([{id:'t1',name:'X線管装置1'}]);msg('検査室を保存しました。')}};
 $('#rNew').onclick=()=>{rEdit=null;for(const k in RF)$('#'+k).value='';tFill([{id:'t1',name:'X線管装置1'}]);renderLedger()};
-$('#ledger').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
+for(const el of[$('#ledger'),$('#admin')])el.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
  if(b.dataset.eh){const h=S.H.find(x=>x.id===b.dataset.eh);hEdit=h.id;$('#hName').value=h.name||'';$('#hCode').value=h.code||'';renderLedger();$('#hName').focus()}
  if(b.dataset.er){const r=S.R.find(x=>x.id===b.dataset.er);rEdit=r.id;for(const k in RF)$('#'+k).value=r[RF[k]]||'';tFill(tubesOf(r));renderLedger();$('#rName').focus()}
  if(b.dataset.del){const p=b.dataset.del;if(p.startsWith('hospitals/')&&S.R.some(r=>'hospitals/'+r.hospitalId===p)){msg('検査室が登録されている病院は削除できません。');return}if(p.startsWith('rooms/')&&S.X.some(x=>'rooms/'+x.roomId===p)){msg('記録が残っている検査室は削除できません。');return}doDelete(b,()=>del(p))}});
@@ -556,6 +583,53 @@ function makeDb(sb){const T={hospitals:'facilities',rooms:'rooms',records:'recor
    set:async d=>{const{error}=await sb.from(T[col]).upsert(toRow(col,id,d));if(error)fail(error);const c=cache[col];if(c){const o=c.get(id);if(o&&o.imageId&&o.imageId!==d.imageId)dropImg(o.imageId);c.set(id,JSON.parse(JSON.stringify(d)));emit(col)}},
    delete:async()=>{const{data,error}=await sb.from(T[col]).delete().eq('id',id).select('id');if(error)fail(error);const c=cache[col];if(!data.length&&c&&c.has(id))fail({code:'42501',message:'not deleted'});if(c){const o=c.get(id);if(o)dropImg(o.imageId);c.delete(id);emit(col)}},
    get:async()=>{const{data,error}=await sb.from(T[col]).select('*').eq('id',id).maybeSingle();if(error)fail(error);return{exists:!!data,data:()=>data?toDoc(col,data):undefined}}}}}}
+/* ---------- admin ---------- */
+const KIND={member:'利用者',admin:'管理者',owner:'主管理者'},kindOf=u=>u.role?(u.owner?'owner':u.role):'';
+const newPw=()=>{const a='abcdefghjkmnpqrstuvwxyz',b='23456789',pick=(s,n)=>{let o='';while(o.length<n){const v=crypto.getRandomValues(new Uint8Array(1))[0];if(v<256-256%s.length)o+=s[v%s.length]}return o};return[pick(a,4),pick(b,4),pick(a,4),pick(b,2)].join('-')};
+function setupAdmin(sb,me){
+ S.admin=true;$('#tabAdmin').hidden=false;$('#aHosp').append($('#hBox'));
+ let U=[],L=[],edit=null,owner=false,done=null;
+ const when=t=>{if(!t)return'まだ';const d=new Date(t);return d.getFullYear()+'/'+(d.getMonth()+1)+'/'+d.getDate()+' '+pad(d.getHours())+':'+pad(d.getMinutes())};
+ const hn=id=>S.H.find(h=>h.id===id)?.name||'';
+ const E={self:'自分自身は、この画面では変更できません。',owner_only:'管理者の登録・変更は、主管理者だけができます。',no_facility:'病院を選んでください。',email_exists:'このメールアドレスは、すでに登録されています。',user_already_exists:'このメールアドレスは、すでに登録されています。',bad_email:'メールアドレスの形が正しくありません。',weak_password:'パスワードが弱いため登録できませんでした。もう一度押してください。',login:'ログインの有効期限が切れました。ログインし直してください。','42501':'管理者の権限がありません。',user_not_found:'この人は、すでに削除されています。',PGRST202:'データベースの準備がまだです。admin_setup.sql を実行してください。'};
+ const say=c=>E[c.hint]||E[c.code]||E[c.error]||('処理できませんでした：'+(c.message||c.error||c.code||'原因不明'));
+ async function call(body){const{data,error}=await sb.functions.invoke('admin-users',{body});if(!error)return data;
+  const r=error.context;if(r&&typeof r.json==='function'){let j=null;try{j=await r.clone().json()}catch(e){}
+   if(r.status===404&&!(j&&j.error))throw new Error('登録用のプログラム（admin-users）が、まだSupabaseに設置されていません。');if(j)throw new Error(say(j))}
+  throw new Error('Supabaseの登録用プログラム（admin-users）につながりません。設置されているか、ネットワークにつながっているかを確認してください。')}
+ async function load(){const[u,l]=await Promise.all([sb.rpc('admin_users'),sb.from('admin_log').select('*').order('id',{ascending:false}).limit(50)]);
+  if(u.error){$('#aList').innerHTML='<tr><td colspan="7" class="empty">'+esc(say(u.error))+'</td></tr>';return}
+  U=u.data;L=l.data||[];owner=!!U.find(x=>x.user_id===me.id)?.owner;draw()}
+ function draw(){const hs=[...S.H].sort((a,b)=>(a.code||a.name||'').localeCompare(b.code||b.name||'')),opt=h=>`<option value="${esc(h.id)}">${esc(h.name)}${h.code?'（'+esc(h.code)+'）':''}</option>`;
+  const f=$('#aFac').value,g=$('#aFilter').value;$('#aFac').innerHTML='<option value="">選んでください</option>'+hs.map(opt).join('');$('#aFac').value=hs.some(h=>h.id===f)?f:'';
+  $('#aFilter').innerHTML='<option value="">すべての病院</option>'+hs.map(opt).join('');$('#aFilter').value=hs.some(h=>h.id===g)?g:'';
+  for(const o of $('#aKind').options)o.disabled=o.value!=='member'&&!owner;
+  const v=U.filter(u=>!$('#aFilter').value||u.facility_id===$('#aFilter').value).sort((a,b)=>hn(a.facility_id).localeCompare(hn(b.facility_id),'ja'));
+  $('#aList').innerHTML=v.length?v.map(u=>{const self=u.user_id===me.id,ok=!self&&(owner||u.role!=='admin'),id=esc(u.user_id);return`<tr><td>${esc(hn(u.facility_id))||'<span class="ng">病院が未設定</span>'}</td><td>${esc(u.name||'')}</td><td>${esc(u.email)}</td><td>${KIND[kindOf(u)]||'—'}</td><td>${when(u.last_sign_in_at)}</td><td>${u.pw_changed?'変更済み':'初期のまま'}</td><td class="acts">${self?'自分':ok?`<button data-ae="${id}">変更</button> <button data-ap="${id}">パスワード</button> <button data-ad="${id}">削除</button>`:''}</td></tr>`}).join(''):'<tr><td colspan="7" class="empty">登録している人はいません。</td></tr>';
+  $('#aLog').innerHTML=L.length?L.map(l=>`<tr><td>${when(l.at)}</td><td>${esc(l.actor_email)}</td><td>${esc(l.action)}</td><td>${esc(l.target)}</td><td>${esc(l.detail)}</td></tr>`).join(''):'<tr><td colspan="5" class="empty">まだ記録がありません。</td></tr>';note()}
+ function note(){const k=$('#aKind').value;$('#aKindNote').textContent=k==='member'?'自分の病院の記録だけを、見たり入力したりできます。':k==='admin'?'全部の病院の記録を見て、直したり消したりできます。病院と利用者の登録もできます。信頼できる人だけにしてください。':'管理者のすべてに加えて、管理者を増やす・やめさせることができます。引き継ぎ用に、2人までをおすすめします。'}
+ function mode(u){edit=u||null;$('#aTitle').textContent=u?'登録を変更する：'+u.email:'利用者を登録する';$('#aSave').textContent=u?'変更を保存':'登録する';$('#aCancel').hidden=!u;$('#aMail').disabled=!!u;$('#aMail').value=u?u.email:'';$('#aName').value=u?u.name||'':'';$('#aFac').value=u?u.facility_id||'':'';$('#aKind').value=u&&kindOf(u)||'member';note()}
+ function show(title,u,pw){done={...u,pw};$('#aDoneT').textContent=title;$('#aPw').textContent=pw;$('#aDone').hidden=false;$('#aDone').scrollIntoView({block:'center'})}
+ const busy=async(b,f)=>{b.disabled=true;try{await f()}catch(e){msg(e.message,1)}finally{b.disabled=false}};
+ const copy=async(t,ok)=>{try{await navigator.clipboard.writeText(t);msg(ok)}catch(e){msg('コピーできませんでした。文字を選んでコピーしてください。')}};
+ $('#aKind').onchange=note;$('#aFilter').onchange=draw;$('#aCancel').onclick=()=>mode();
+ $('#aSave').onclick=e=>busy(e.target,async()=>{const d={email:$('#aMail').value.trim().toLowerCase(),name:$('#aName').value.trim(),facility:$('#aFac').value,kind:$('#aKind').value};
+  if(!d.facility){msg(E.no_facility);return}
+  if(edit){const{error}=await sb.rpc('admin_save_user',{p_user:edit.user_id,p_facility:d.facility,p_kind:d.kind,p_name:d.name});if(error)throw new Error(say(error));mode();msg('変更を保存しました。');await load();return}
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email)){msg(E.bad_email);return}
+  if(d.kind!=='member'&&!confirmKind(e.target))return;
+  const pw=newPw();await call({action:'create',...d,password:pw});mode();msg('');show(hn(d.facility)+'　'+(d.name||d.email)+' さんを登録しました',d,pw);await load()});
+ function confirmKind(b){if(b.dataset.ok){delete b.dataset.ok;return true}b.dataset.ok=1;b.textContent='管理者として登録します。もう一度押してください';setTimeout(()=>{if(b.dataset.ok){delete b.dataset.ok}if(!edit)b.textContent='登録する'},6000);return false}
+ $('#aList').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const u=U.find(x=>x.user_id===(b.dataset.ae||b.dataset.ap||b.dataset.ad));if(!u)return;
+  if(b.dataset.ae){mode(u);$('#aBox').scrollIntoView({block:'center'});return}
+  if(!b.dataset.armed){const t=b.textContent;b.dataset.armed=1;b.textContent=b.dataset.ap?'もう一度押すと作り直し':'もう一度押すと削除';setTimeout(()=>{if(b.isConnected){delete b.dataset.armed;b.textContent=t}},5000);return}
+  busy(b,async()=>{if(b.dataset.ap){const pw=newPw();await call({action:'reset',user:u.user_id,password:pw});show((u.name||u.email)+' さんのパスワードを作り直しました',{email:u.email,name:u.name,facility:u.facility_id,reset:1},pw)}
+   else{const r=await call({action:'delete',user:u.user_id});if(edit&&edit.user_id===u.user_id)mode();msg(r.partial?'病院との結びつけを外し、利用を止めました。登録の行は残っています。':u.email+' を削除しました。病院の記録は残っています。')}
+   await load()})});
+ $('#aCopyPw').onclick=()=>copy(done.pw,'パスワードをコピーしました。');
+ $('#aCopyMail').onclick=()=>copy((done.name?done.name+' 様':hn(done.facility)+' ご担当者様')+'\n\nX線出力管理システムの'+(done.reset?'パスワードを作り直しました。':'利用者として登録しました。')+'\n\n開くアドレス：'+location.origin+location.pathname+'\nメールアドレス：'+done.email+'\n初期パスワード：別の方法でお知らせします\n\n最初のログインで、ご自分のパスワード（10文字以上）に変えてください。\n患者さんの情報は入力しないようお願いします。\n','お知らせメールの文をコピーしました。パスワードは入っていません。');
+ $('#aClose').onclick=()=>{done=null;$('#aPw').textContent='';$('#aDone').hidden=true};
+ S.adminDraw=()=>{if(U.length)draw()};addEventListener('hashchange',()=>{if(location.hash==='#admin')load()});mode();load()}
 (async()=>{
  const cfg=window.QC_CONFIG||{},url=String(cfg.url||'').trim().replace(/\/(rest\/v1\/?)?$/,''),key=String(cfg.key||'').trim();
  if(/^sb_secret_/.test(key)){gate('設定を直してください',null,'config.js に Secret key が書かれています。公開してはいけない鍵です。すぐに GitHub から消し、Supabase の Settings → API Keys でその鍵を無効にしてから、Publishable key（sb_publishable_ で始まる値）に書き換えてください。');return}
@@ -592,13 +666,13 @@ function makeDb(sb){const T={hospitals:'facilities',rooms:'rooms',records:'recor
      a.href=u;a.download='X線出力管理_バックアップ_'+today().replace(/-/g,'')+'_'+pad(now.getHours())+pad(now.getMinutes())+'.zip';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);
      note('保存しました：'+Object.entries(r.cnt).map(([k,v])=>k+' '+v).join('、')+(r.miss.length?'。画像'+r.miss.length+'件は取得できませんでした。もう一度お試しください。':''))}
     catch(e){note('保存できませんでした。'+(e&&e.code==='42501'?'権限がありません。':/fetch|network/i.test(e&&e.message)?'通信できませんでした。':(e&&e.message||'')))}finally{b.disabled=false}};
-   const sub=(col,arr,f)=>db.collection(col).onSnapshot(s=>{S[arr]=s.docs.map(d=>f({id:d.id,...d.data()}));renderAll();mDefaults()});
+   const sub=(col,arr,f)=>db.collection(col).onSnapshot(s=>{S[arr]=s.docs.map(d=>f({id:d.id,...d.data()}));renderAll();mDefaults();if(col==='hospitals'&&S.adminDraw)S.adminDraw()});
    const same=x=>x;sub('hospitals','H',same);sub('rooms','R',same);sub('records','X',norm);sub('protocols','P',same);
    if(!S.hid)S.hid=prof.facility_id;
    const want={h:S.hid,r:S.rid,t:S.tid};
    try{await db.reload()}catch(e){gate('データを読み込めませんでした',null,errText(e));return}
    Object.assign(S,{hid:want.h,rid:want.r,tid:want.t});renderAll();mDefaults();
-   started=true;$('#hBox').hidden=prof.role!=='admin';
+   started=true;$('#hBox').hidden=prof.role!=='admin';if(prof.role==='admin')setupAdmin(sb,user);
    let last=Date.now();const refresh=async()=>{last=Date.now();try{await db.reload();return true}catch(e){msg(errText(e),1);return false}};
    $('#uReload').onclick=async()=>{if(await refresh())msg('最新の状態に更新しました。')};
    document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-last>60000)refresh()});
